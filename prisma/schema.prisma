@@ -1,0 +1,607 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  RECEPTIONIST
+}
+
+model Hotel {
+  id                          String                 @id @default(uuid()) @db.Char(36)
+  name                        String                 @db.VarChar(120)
+  slug                        String                 @unique @db.VarChar(100)
+  timezone                    String                 @default("Asia/Jakarta") @db.VarChar(64)
+  currency                    String                 @default("IDR") @db.Char(3)
+  active                      Boolean                @default(true)
+  settings                    HotelSettings?
+  users                       User[]
+  roomTypeByHotel             RoomType[]             @relation("RoomType_hotel")
+  roomByHotel                 Room[]                 @relation("Room_hotel")
+  guestByHotel                Guest[]                @relation("Guest_hotel")
+  reservationByHotel          Reservation[]          @relation("Reservation_hotel")
+  reservationRoomByHotel      ReservationRoom[]      @relation("ReservationRoom_hotel")
+  reservationRoomNightByHotel ReservationRoomNight[] @relation("ReservationRoomNight_hotel")
+  roomBlockByHotel            RoomBlock[]            @relation("RoomBlock_hotel")
+  inventoryNightByHotel       InventoryNight[]       @relation("InventoryNight_hotel")
+  roomStatusLogByHotel        RoomStatusLog[]        @relation("RoomStatusLog_hotel")
+  reservationEventByHotel     ReservationEvent[]     @relation("ReservationEvent_hotel")
+  paymentByHotel              Payment[]              @relation("Payment_hotel")
+  invoiceByHotel              Invoice[]              @relation("Invoice_hotel")
+  cmsRevisionByHotel          CmsRevision[]          @relation("CmsRevision_hotel")
+  mediaAssetByHotel           MediaAsset[]           @relation("MediaAsset_hotel")
+  roomImageByHotel            RoomImage[]            @relation("RoomImage_hotel")
+  facilityByHotel             Facility[]             @relation("Facility_hotel")
+  publicAccessTokenByHotel    PublicAccessToken[]    @relation("PublicAccessToken_hotel")
+  idempotencyRecordByHotel    IdempotencyRecord[]    @relation("IdempotencyRecord_hotel")
+  auditLogByHotel             AuditLog[]             @relation("AuditLog_hotel")
+  notificationByHotel         Notification[]         @relation("Notification_hotel")
+  paymentProviderEventByHotel PaymentProviderEvent[] @relation("PaymentProviderEvent_hotel")
+
+  @@map("hotels")
+}
+
+model HotelSettings {
+  hotelId              String  @id @db.Char(36)
+  hotel                Hotel   @relation(fields: [hotelId], references: [id], onDelete: Restrict)
+  checkInTime          String  @default("14:00") @db.Char(5)
+  checkOutTime         String  @default("12:00") @db.Char(5)
+  minDepositPercent    Int     @default(30)
+  holdMinutes          Int     @default(1440)
+  cancelCutoffHours    Int     @default(24)
+  maxStayNights        Int     @default(30)
+  policyVersion        Int     @default(1)
+  onlinePaymentEnabled Boolean @default(false)
+
+  @@map("hotel_settings")
+}
+
+model User {
+  id                      String             @id @default(uuid()) @db.Char(36)
+  hotelId                 String             @db.Char(36)
+  hotel                   Hotel              @relation(fields: [hotelId], references: [id], onDelete: Restrict)
+  displayName             String             @db.VarChar(120)
+  username                String             @unique @db.VarChar(64)
+  email                   String             @unique @db.VarChar(254)
+  passwordHash            String             @db.VarChar(255)
+  role                    Role
+  active                  Boolean            @default(true)
+  mustChangePassword      Boolean            @default(false)
+  lastLoginAt             DateTime?
+  sessionVersion          Int                @default(0)
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+  sessions                Session[]
+  reservationByCreatedBy  Reservation[]      @relation("Reservation_createdBy")
+  roomBlockByActor        RoomBlock[]        @relation("RoomBlock_actor")
+  roomStatusLogByActor    RoomStatusLog[]    @relation("RoomStatusLog_actor")
+  reservationEventByActor ReservationEvent[] @relation("ReservationEvent_actor")
+  paymentByVerifiedBy     Payment[]          @relation("Payment_verifiedBy")
+  cmsRevisionByUpdatedBy  CmsRevision[]      @relation("CmsRevision_updatedBy")
+  mediaAssetByUploader    MediaAsset[]       @relation("MediaAsset_uploader")
+  auditLogByActor         AuditLog[]         @relation("AuditLog_actor")
+  notificationByRecipient Notification[]     @relation("Notification_recipient")
+
+  @@unique([hotelId, id])
+  @@index([hotelId, role, active])
+  @@map("users")
+}
+
+model Session {
+  id               String    @id @default(uuid()) @db.Char(36)
+  userId           String    @db.Char(36)
+  user             User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  refreshTokenHash String    @unique @db.Char(64)
+  tokenFamily      String    @db.Char(36)
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  lastUsedAt       DateTime?
+  rememberMe       Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+
+  @@index([userId, tokenFamily])
+  @@map("sessions")
+}
+
+enum RoomCondition {
+  READY
+  CLEANING
+  MAINTENANCE
+  OUT_OF_SERVICE
+}
+
+enum BookingSource {
+  PUBLIC
+  WALK_IN
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  EXPIRED
+  NO_SHOW
+}
+
+enum InventoryKind {
+  HOLD
+  BOOKED
+  BLOCK
+}
+
+enum PaymentMethod {
+  CASH
+  TRANSFER
+  ONLINE
+}
+
+enum PaymentStatus {
+  PENDING_VERIFICATION
+  POSTED
+  REJECTED
+  VOIDED
+  REFUNDED
+}
+
+enum PaymentKind {
+  PAYMENT
+  REFUND
+  VOID
+}
+
+enum InvoiceKind {
+  PROFORMA
+  FINAL
+}
+
+enum ContentLocale {
+  id
+  en
+}
+
+enum CmsState {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model RoomType {
+  id                        String            @id @default(uuid()) @db.Char(36)
+  hotelId                   String            @db.Char(36)
+  createdAt                 DateTime          @default(now())
+  updatedAt                 DateTime          @updatedAt
+  slug                      String            @db.VarChar(100)
+  nameId                    String            @db.VarChar(120)
+  nameEn                    String            @db.VarChar(120)
+  descriptionId             String            @db.Text
+  descriptionEn             String            @db.Text
+  capacity                  Int
+  sizeM2                    Int?
+  baseRate                  Decimal           @db.Decimal(14, 2)
+  published                 Boolean           @default(false)
+  active                    Boolean           @default(true)
+  hotel                     Hotel             @relation("RoomType_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  roomByRoomType            Room[]            @relation("Room_roomType")
+  reservationRoomByRoomType ReservationRoom[] @relation("ReservationRoom_roomType")
+  roomImageByRoomType       RoomImage[]       @relation("RoomImage_roomType")
+
+  @@unique([hotelId, slug])
+  @@unique([hotelId, id])
+  @@map("room_types")
+}
+
+model Room {
+  id                    String            @id @default(uuid()) @db.Char(36)
+  hotelId               String            @db.Char(36)
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+  roomTypeId            String            @db.Char(36)
+  number                String            @db.VarChar(20)
+  floor                 Int
+  physicalStatus        RoomCondition     @default(READY)
+  activeFrom            DateTime          @db.Date
+  retiredAt             DateTime?         @db.Date
+  version               Int               @default(0)
+  hotel                 Hotel             @relation("Room_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  roomType              RoomType          @relation("Room_roomType", fields: [hotelId, roomTypeId], references: [hotelId, id], onDelete: Restrict)
+  reservationRoomByRoom ReservationRoom[] @relation("ReservationRoom_room")
+  roomBlockByRoom       RoomBlock[]       @relation("RoomBlock_room")
+  inventoryNightByRoom  InventoryNight[]  @relation("InventoryNight_room")
+  roomStatusLogByRoom   RoomStatusLog[]   @relation("RoomStatusLog_room")
+  roomImageByRoom       RoomImage[]       @relation("RoomImage_room")
+
+  @@unique([hotelId, number])
+  @@unique([hotelId, id])
+  @@index([hotelId, roomTypeId, physicalStatus])
+  @@map("rooms")
+}
+
+model Guest {
+  id                 String        @id @default(uuid()) @db.Char(36)
+  hotelId            String        @db.Char(36)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  fullName           String        @db.VarChar(120)
+  email              String?       @db.VarChar(254)
+  phone              String?       @db.VarChar(32)
+  notes              String?       @db.VarChar(500)
+  hotel              Hotel         @relation("Guest_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  reservationByGuest Reservation[] @relation("Reservation_guest")
+
+  @@unique([hotelId, id])
+  @@index([hotelId, fullName])
+  @@map("guests")
+}
+
+model Reservation {
+  id                             String              @id @default(uuid()) @db.Char(36)
+  hotelId                        String              @db.Char(36)
+  createdAt                      DateTime            @default(now())
+  updatedAt                      DateTime            @updatedAt
+  guestId                        String              @db.Char(36)
+  bookingCode                    String              @db.VarChar(32)
+  source                         BookingSource
+  status                         BookingStatus
+  checkInDate                    DateTime            @db.Date
+  checkOutDate                   DateTime            @db.Date
+  guestCount                     Int
+  total                          Decimal             @db.Decimal(14, 2)
+  policySnapshot                 Json
+  holdExpiresAt                  DateTime?
+  createdById                    String?             @db.Char(36)
+  version                        Int                 @default(0)
+  hotel                          Hotel               @relation("Reservation_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  guest                          Guest               @relation("Reservation_guest", fields: [hotelId, guestId], references: [hotelId, id], onDelete: Restrict)
+  createdBy                      User?               @relation("Reservation_createdBy", fields: [createdById], references: [id], onDelete: Restrict)
+  reservationRoomByReservation   ReservationRoom[]   @relation("ReservationRoom_reservation")
+  reservationEventByReservation  ReservationEvent[]  @relation("ReservationEvent_reservation")
+  paymentByReservation           Payment[]           @relation("Payment_reservation")
+  invoiceByReservation           Invoice[]           @relation("Invoice_reservation")
+  publicAccessTokenByReservation PublicAccessToken[] @relation("PublicAccessToken_reservation")
+
+  @@unique([hotelId, bookingCode])
+  @@unique([hotelId, id])
+  @@index([hotelId, status, checkInDate, checkOutDate])
+  @@map("reservations")
+}
+
+model ReservationRoom {
+  id                                    String                 @id @default(uuid()) @db.Char(36)
+  hotelId                               String                 @db.Char(36)
+  createdAt                             DateTime               @default(now())
+  reservationId                         String                 @db.Char(36)
+  roomId                                String                 @db.Char(36)
+  roomTypeId                            String                 @db.Char(36)
+  guestCount                            Int
+  rateSnapshot                          Decimal                @db.Decimal(14, 2)
+  checkedInAt                           DateTime?
+  checkedOutAt                          DateTime?
+  hotel                                 Hotel                  @relation("ReservationRoom_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  reservation                           Reservation            @relation("ReservationRoom_reservation", fields: [hotelId, reservationId], references: [hotelId, id], onDelete: Restrict)
+  room                                  Room                   @relation("ReservationRoom_room", fields: [hotelId, roomId], references: [hotelId, id], onDelete: Restrict)
+  roomType                              RoomType               @relation("ReservationRoom_roomType", fields: [hotelId, roomTypeId], references: [hotelId, id], onDelete: Restrict)
+  reservationRoomNightByReservationRoom ReservationRoomNight[] @relation("ReservationRoomNight_reservationRoom")
+  inventoryNightByReservationRoom       InventoryNight[]       @relation("InventoryNight_reservationRoom")
+
+  @@unique([reservationId, roomId])
+  @@unique([hotelId, id])
+  @@map("reservation_rooms")
+}
+
+model ReservationRoomNight {
+  id                String          @id @default(uuid()) @db.Char(36)
+  hotelId           String          @db.Char(36)
+  createdAt         DateTime        @default(now())
+  reservationRoomId String          @db.Char(36)
+  stayDate          DateTime        @db.Date
+  rateSnapshot      Decimal         @db.Decimal(14, 2)
+  discountSnapshot  Decimal         @default(0) @db.Decimal(14, 2)
+  actualSold        Boolean         @default(false)
+  hotel             Hotel           @relation("ReservationRoomNight_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  reservationRoom   ReservationRoom @relation("ReservationRoomNight_reservationRoom", fields: [hotelId, reservationRoomId], references: [hotelId, id], onDelete: Restrict)
+
+  @@unique([reservationRoomId, stayDate])
+  @@unique([hotelId, id])
+  @@map("reservation_room_nights")
+}
+
+model RoomBlock {
+  id                        String           @id @default(uuid()) @db.Char(36)
+  hotelId                   String           @db.Char(36)
+  createdAt                 DateTime         @default(now())
+  roomId                    String           @db.Char(36)
+  actorId                   String           @db.Char(36)
+  startDate                 DateTime         @db.Date
+  endDate                   DateTime         @db.Date
+  reason                    String           @db.VarChar(500)
+  cancelledAt               DateTime?
+  hotel                     Hotel            @relation("RoomBlock_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  room                      Room             @relation("RoomBlock_room", fields: [hotelId, roomId], references: [hotelId, id], onDelete: Restrict)
+  actor                     User             @relation("RoomBlock_actor", fields: [hotelId, actorId], references: [hotelId, id], onDelete: Restrict)
+  inventoryNightByRoomBlock InventoryNight[] @relation("InventoryNight_roomBlock")
+
+  @@unique([hotelId, id])
+  @@index([hotelId, roomId, startDate, endDate])
+  @@map("room_blocks")
+}
+
+model InventoryNight {
+  id                String           @id @default(uuid()) @db.Char(36)
+  hotelId           String           @db.Char(36)
+  createdAt         DateTime         @default(now())
+  roomId            String           @db.Char(36)
+  stayDate          DateTime         @db.Date
+  kind              InventoryKind
+  reservationRoomId String?          @db.Char(36)
+  roomBlockId       String?          @db.Char(36)
+  expiresAt         DateTime?
+  hotel             Hotel            @relation("InventoryNight_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  room              Room             @relation("InventoryNight_room", fields: [hotelId, roomId], references: [hotelId, id], onDelete: Restrict)
+  reservationRoom   ReservationRoom? @relation("InventoryNight_reservationRoom", fields: [reservationRoomId], references: [id], onDelete: Restrict)
+  roomBlock         RoomBlock?       @relation("InventoryNight_roomBlock", fields: [roomBlockId], references: [id], onDelete: Restrict)
+
+  @@unique([hotelId, roomId, stayDate])
+  @@unique([hotelId, id])
+  @@index([hotelId, stayDate])
+  @@index([kind, expiresAt])
+  @@map("inventory_nights")
+}
+
+model RoomStatusLog {
+  id           String        @id @default(uuid()) @db.Char(36)
+  hotelId      String        @db.Char(36)
+  createdAt    DateTime      @default(now())
+  roomId       String        @db.Char(36)
+  actorId      String        @db.Char(36)
+  oldCondition RoomCondition
+  newCondition RoomCondition
+  effectiveAt  DateTime      @default(now())
+  reason       String        @db.VarChar(500)
+  hotel        Hotel         @relation("RoomStatusLog_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  room         Room          @relation("RoomStatusLog_room", fields: [hotelId, roomId], references: [hotelId, id], onDelete: Restrict)
+  actor        User          @relation("RoomStatusLog_actor", fields: [hotelId, actorId], references: [hotelId, id], onDelete: Restrict)
+
+  @@unique([hotelId, id])
+  @@index([hotelId, roomId, effectiveAt])
+  @@map("room_status_logs")
+}
+
+model ReservationEvent {
+  id            String        @id @default(uuid()) @db.Char(36)
+  hotelId       String        @db.Char(36)
+  createdAt     DateTime      @default(now())
+  reservationId String        @db.Char(36)
+  actorId       String?       @db.Char(36)
+  type          String        @db.VarChar(60)
+  status        BookingStatus
+  occurredAt    DateTime      @default(now())
+  metadata      Json?
+  hotel         Hotel         @relation("ReservationEvent_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  reservation   Reservation   @relation("ReservationEvent_reservation", fields: [hotelId, reservationId], references: [hotelId, id], onDelete: Restrict)
+  actor         User?         @relation("ReservationEvent_actor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([hotelId, id])
+  @@index([hotelId, occurredAt, type])
+  @@map("reservation_events")
+}
+
+model Payment {
+  id                      String        @id @default(uuid()) @db.Char(36)
+  hotelId                 String        @db.Char(36)
+  createdAt               DateTime      @default(now())
+  reservationId           String        @db.Char(36)
+  verifiedById            String?       @db.Char(36)
+  relatedPaymentId        String?       @db.Char(36)
+  amount                  Decimal       @db.Decimal(14, 2)
+  currency                String        @default("IDR") @db.Char(3)
+  method                  PaymentMethod
+  status                  PaymentStatus
+  kind                    PaymentKind
+  postedAt                DateTime?
+  providerRef             String?       @unique @db.VarChar(191)
+  hotel                   Hotel         @relation("Payment_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  reservation             Reservation   @relation("Payment_reservation", fields: [hotelId, reservationId], references: [hotelId, id], onDelete: Restrict)
+  verifiedBy              User?         @relation("Payment_verifiedBy", fields: [verifiedById], references: [id], onDelete: Restrict)
+  relatedPayment          Payment?      @relation("Payment_relatedPayment", fields: [relatedPaymentId], references: [id], onDelete: Restrict)
+  paymentByRelatedPayment Payment[]     @relation("Payment_relatedPayment")
+
+  @@unique([hotelId, id])
+  @@index([hotelId, postedAt, status])
+  @@map("payments")
+}
+
+model Invoice {
+  id            String      @id @default(uuid()) @db.Char(36)
+  hotelId       String      @db.Char(36)
+  createdAt     DateTime    @default(now())
+  reservationId String      @db.Char(36)
+  invoiceNo     String      @db.VarChar(48)
+  snapshot      Json
+  type          InvoiceKind
+  issuedAt      DateTime    @default(now())
+  version       Int         @default(1)
+  hotel         Hotel       @relation("Invoice_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  reservation   Reservation @relation("Invoice_reservation", fields: [hotelId, reservationId], references: [hotelId, id], onDelete: Restrict)
+
+  @@unique([hotelId, invoiceNo])
+  @@unique([reservationId, type, version])
+  @@unique([hotelId, id])
+  @@map("invoices")
+}
+
+model CmsRevision {
+  id                String        @id @default(uuid()) @db.Char(36)
+  hotelId           String        @db.Char(36)
+  createdAt         DateTime      @default(now())
+  sectionKey        String        @db.VarChar(64)
+  locale            ContentLocale
+  revision          Int
+  state             CmsState
+  structuredContent Json
+  updatedById       String        @db.Char(36)
+  publishedAt       DateTime?
+  hotel             Hotel         @relation("CmsRevision_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  updatedBy         User          @relation("CmsRevision_updatedBy", fields: [hotelId, updatedById], references: [hotelId, id], onDelete: Restrict)
+
+  @@unique([hotelId, sectionKey, locale, revision])
+  @@unique([hotelId, id])
+  @@index([hotelId, sectionKey, state, locale])
+  @@map("cms_revisions")
+}
+
+model MediaAsset {
+  id               String      @id @default(uuid()) @db.Char(36)
+  hotelId          String      @db.Char(36)
+  createdAt        DateTime    @default(now())
+  storageKey       String      @unique @db.VarChar(191)
+  mime             String      @db.VarChar(50)
+  byteSize         Int
+  width            Int
+  height           Int
+  md5Checksum      String?     @db.Char(32)
+  sha256           String?     @db.Char(64)
+  uploaderId       String      @db.Char(36)
+  hotel            Hotel       @relation("MediaAsset_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  uploader         User        @relation("MediaAsset_uploader", fields: [hotelId, uploaderId], references: [hotelId, id], onDelete: Restrict)
+  roomImageByMedia RoomImage[] @relation("RoomImage_media")
+  facilityByMedia  Facility[]  @relation("Facility_media")
+
+  @@unique([hotelId, id])
+  @@map("media_assets")
+}
+
+model RoomImage {
+  id         String     @id @default(uuid()) @db.Char(36)
+  hotelId    String     @db.Char(36)
+  createdAt  DateTime   @default(now())
+  roomTypeId String?    @db.Char(36)
+  roomId     String?    @db.Char(36)
+  mediaId    String     @db.Char(36)
+  position   Int
+  altId      String     @db.VarChar(240)
+  altEn      String     @db.VarChar(240)
+  hotel      Hotel      @relation("RoomImage_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  roomType   RoomType?  @relation("RoomImage_roomType", fields: [roomTypeId], references: [id], onDelete: Restrict)
+  room       Room?      @relation("RoomImage_room", fields: [roomId], references: [id], onDelete: Restrict)
+  media      MediaAsset @relation("RoomImage_media", fields: [hotelId, mediaId], references: [hotelId, id], onDelete: Restrict)
+
+  @@unique([hotelId, id])
+  @@map("room_images")
+}
+
+model Facility {
+  id            String      @id @default(uuid()) @db.Char(36)
+  hotelId       String      @db.Char(36)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  nameId        String      @db.VarChar(120)
+  nameEn        String      @db.VarChar(120)
+  descriptionId String      @db.Text
+  descriptionEn String      @db.Text
+  mediaId       String?     @db.Char(36)
+  position      Int
+  published     Boolean     @default(false)
+  active        Boolean     @default(true)
+  hotel         Hotel       @relation("Facility_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  media         MediaAsset? @relation("Facility_media", fields: [mediaId], references: [id], onDelete: Restrict)
+
+  @@unique([hotelId, id])
+  @@index([hotelId, published, position])
+  @@map("facilities")
+}
+
+model PublicAccessToken {
+  id            String      @id @default(uuid()) @db.Char(36)
+  hotelId       String      @db.Char(36)
+  createdAt     DateTime    @default(now())
+  reservationId String      @db.Char(36)
+  tokenHash     String      @unique @db.Char(64)
+  purpose       String      @db.VarChar(40)
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  hotel         Hotel       @relation("PublicAccessToken_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  reservation   Reservation @relation("PublicAccessToken_reservation", fields: [hotelId, reservationId], references: [hotelId, id], onDelete: Restrict)
+
+  @@unique([hotelId, id])
+  @@map("public_access_tokens")
+}
+
+model IdempotencyRecord {
+  id          String   @id @default(uuid()) @db.Char(36)
+  hotelId     String   @db.Char(36)
+  createdAt   DateTime @default(now())
+  scope       String   @db.VarChar(128)
+  key         String   @db.VarChar(100)
+  requestHash String   @db.Char(64)
+  resultRef   String?  @db.VarChar(64)
+  status      Int
+  expiresAt   DateTime
+  hotel       Hotel    @relation("IdempotencyRecord_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+
+  @@unique([hotelId, scope, key])
+  @@unique([hotelId, id])
+  @@index([expiresAt])
+  @@map("idempotency_records")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Char(36)
+  hotelId    String   @db.Char(36)
+  createdAt  DateTime @default(now())
+  actorId    String?  @db.Char(36)
+  action     String   @db.VarChar(64)
+  entityType String   @db.VarChar(64)
+  entityId   String?  @db.VarChar(64)
+  result     String   @db.VarChar(32)
+  occurredAt DateTime @default(now())
+  metadata   Json?
+  requestId  String   @db.VarChar(64)
+  hotel      Hotel    @relation("AuditLog_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  actor      User?    @relation("AuditLog_actor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([hotelId, id])
+  @@index([hotelId, occurredAt, actorId])
+  @@map("audit_logs")
+}
+
+model Notification {
+  id          String    @id @default(uuid()) @db.Char(36)
+  hotelId     String    @db.Char(36)
+  createdAt   DateTime  @default(now())
+  recipientId String?   @db.Char(36)
+  role        Role?
+  type        String    @db.VarChar(64)
+  entityRef   String    @db.VarChar(64)
+  readAt      DateTime?
+  hotel       Hotel     @relation("Notification_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+  recipient   User?     @relation("Notification_recipient", fields: [recipientId], references: [id], onDelete: Restrict)
+
+  @@unique([hotelId, id])
+  @@index([hotelId, recipientId, readAt])
+  @@map("notifications")
+}
+
+model PaymentProviderEvent {
+  id              String    @id @default(uuid()) @db.Char(36)
+  hotelId         String    @db.Char(36)
+  createdAt       DateTime  @default(now())
+  provider        String    @db.VarChar(64)
+  externalEventId String    @db.VarChar(191)
+  payloadHash     String    @db.Char(64)
+  status          String    @db.VarChar(32)
+  processedAt     DateTime?
+  hotel           Hotel     @relation("PaymentProviderEvent_hotel", fields: [hotelId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, externalEventId])
+  @@unique([hotelId, id])
+  @@map("payment_provider_events")
+}

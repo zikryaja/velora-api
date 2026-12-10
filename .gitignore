@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.venv-libretranslate/
+.argos-data/
+.env
+.env.*
+!.env.example
+/src/generated/
+/local-storage/
+*.tsbuildinfo
