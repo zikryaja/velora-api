@@ -8,9 +8,12 @@ config();
 
 async function seed() {
   const url = new URL(process.env.DATABASE_URL ?? '');
-  if (process.env.NODE_ENV === 'production' || process.env.ALLOW_DEMO_SEED !== 'true' ||
-      !['127.0.0.1', 'localhost'].includes(url.hostname) || url.pathname !== '/velora_demo') {
-    throw new Error('Demo seed requires local velora_demo and ALLOW_DEMO_SEED=true');
+  const railway = Boolean(process.env.RAILWAY_SERVICE_ID) && url.hostname.endsWith('.railway.internal') &&
+    process.env.BOOTSTRAP_RAILWAY_DEMO === 'true';
+  const local = process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEMO_SEED === 'true' &&
+    ['127.0.0.1', 'localhost'].includes(url.hostname) && url.pathname === '/velora_demo';
+  if (!railway && !local) {
+    throw new Error('Demo seed requires an explicitly enabled local or private Railway demo database');
   }
 
   const accounts = [
@@ -19,9 +22,10 @@ async function seed() {
     { role: 'RECEPTIONIST', username: 'demo.reception', displayName: 'Resepsionis Demo', password: process.env.DEMO_RECEPTION_PASSWORD },
   ] as const;
   const passwords = accounts.map(account => account.password);
-  if (passwords.some(password => !password || password.length < 8 || password.length > 128) ||
+  const minLength = railway ? 16 : 8;
+  if (passwords.some(password => !password || password.length < minLength || password.length > 128) ||
       new Set(passwords).size !== accounts.length) {
-    throw new Error('Set three distinct demo passwords of 8–128 characters');
+    throw new Error(`Set three distinct demo passwords of ${minLength}–128 characters`);
   }
 
   const prisma = new PrismaClient({ adapter: createDatabaseAdapter(url) });
