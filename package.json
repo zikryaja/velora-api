@@ -10,6 +10,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx src/seed.ts",
+    "db:seed-catalog": "tsx src/seed-velora-catalog.ts",
+    "db:seed-facilities": "tsx src/seed-velora-facilities.ts",
     "db:clear-demo-content": "tsx src/clear-demo-content.ts"
   },
   "dependencies": {

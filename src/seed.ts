@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { config } from 'dotenv';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import { createDatabaseAdapter } from './db-adapter';
 import { PrismaClient } from './generated/prisma/client';
 import { passwordHash } from './auth';
 
@@ -19,12 +19,12 @@ async function seed() {
     { role: 'RECEPTIONIST', username: 'demo.reception', displayName: 'Resepsionis Demo', password: process.env.DEMO_RECEPTION_PASSWORD },
   ] as const;
   const passwords = accounts.map(account => account.password);
-  if (passwords.some(password => !password || password.length < 12 || password.length > 128) ||
+  if (passwords.some(password => !password || password.length < 8 || password.length > 128) ||
       new Set(passwords).size !== accounts.length) {
-    throw new Error('Set three distinct demo passwords of 12–128 characters');
+    throw new Error('Set three distinct demo passwords of 8–128 characters');
   }
 
-  const prisma = new PrismaClient({ adapter: new PrismaMariaDb(url.toString()) });
+  const prisma = new PrismaClient({ adapter: createDatabaseAdapter(url) });
   try {
     const users = await Promise.all(accounts.map(async ({ password, ...account }) => ({
       ...account, email: `${account.username}@example.test`, passwordHash: await passwordHash(password!),

@@ -196,7 +196,7 @@ export async function createAuthControllers(prisma: PrismaClient) {
       const account = await staff(header);
       if (!body || typeof body !== 'object' || Object.keys(body).some(key => !['currentPassword', 'newPassword'].includes(key)) ||
           typeof body.currentPassword !== 'string' || !body.currentPassword || body.currentPassword.length > 128 ||
-          typeof body.newPassword !== 'string' || body.newPassword.length < 12 || body.newPassword.length > 128 ||
+          typeof body.newPassword !== 'string' || body.newPassword.length < 8 || body.newPassword.length > 128 ||
           body.currentPassword === body.newPassword) throw new BadRequestException('Invalid password change request');
 
       const user = await prisma.user.findUniqueOrThrow({ where: { id: account.id, hotelId: account.hotelId },

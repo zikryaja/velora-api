@@ -4,7 +4,7 @@ REST API NestJS dan Prisma/MySQL untuk Velora Dashboard dan Velora Landing Page.
 
 Jalankan dari folder repo ini. Siapkan database demo `velora_demo` dengan charset `utf8mb4`, lalu gunakan dua akun lokal yang dibatasi ke schema tersebut: `velora_app` untuk akses runtime (SELECT/INSERT/UPDATE/DELETE) dan `velora_migrator` untuk migrasi (hak DDL dan DML pada `velora_demo` saja). Jangan memakai root sebagai akun aplikasi. Salin `.env.example` menjadi `.env`, isi kedua URL dengan password acak yang berbeda, dan isi `JWT_SECRET` dengan nilai acak minimal 32 byte. Untuk membuat secret lokal, jalankan `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. Simpan hasilnya di `.env`.
 
-Untuk seed login demo lokal, isi tiga variabel `DEMO_*_PASSWORD` dengan kata sandi berbeda (12–128 karakter), lalu aktifkan `ALLOW_DEMO_SEED=true`. Seed dibatasi ke `velora_demo` di localhost, membuat hotel/pengaturan dan akun staf saja, serta tidak mengisi kamar, booking, fasilitas, atau konten website. Setelah selesai, nonaktifkan kembali flag seed. Untuk menghapus data sintetis yang pernah dibuat seed lama, aktifkan database lokal lalu jalankan di PowerShell:
+Untuk seed login demo lokal, isi tiga variabel `DEMO_*_PASSWORD` dengan kata sandi berbeda (8–128 karakter), lalu aktifkan `ALLOW_DEMO_SEED=true`. Seed dibatasi ke `velora_demo` di localhost, membuat hotel/pengaturan dan akun staf saja, serta tidak mengisi kamar, booking, fasilitas, atau konten website. Setelah selesai, nonaktifkan kembali flag seed. Untuk menghapus data sintetis yang pernah dibuat seed lama, aktifkan database lokal lalu jalankan di PowerShell:
 
 ```powershell
 $env:ALLOW_DEMO_SEED='true'; npm.cmd run db:clear-demo-content; Remove-Item Env:ALLOW_DEMO_SEED -ErrorAction SilentlyContinue

@@ -77,8 +77,12 @@ function roomTypeDto(type: { baseRate: Prisma.Decimal }) {
 
 const roomSelect = {
   id: true, number: true, floor: true, physicalStatus: true, retiredAt: true, version: true,
-  roomType: { select: { id: true, nameId: true, nameEn: true } },
-} as const;
+  roomType: { select: {
+    id: true, nameId: true, nameEn: true,
+    roomImageByRoomType: { where: { roomId: null }, orderBy: [{ position: 'asc' }, { id: 'asc' }], take: 1,
+      select: { mediaId: true, altId: true, altEn: true } },
+  } },
+} satisfies Prisma.RoomSelect;
 
 export function createRoomControllers(prisma: PrismaClient, access: Access) {
   async function actor(header?: string, origin?: string, write = false) {

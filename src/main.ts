@@ -6,7 +6,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { createAuthControllers } from './auth';
 import { createCatalogController } from './catalog';
 import { createAvailabilityController } from './availability';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import { createDatabaseAdapter } from './db-adapter';
 import { PrismaClient } from './generated/prisma/client';
 
 config();
@@ -15,11 +15,7 @@ async function bootstrap() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('DATABASE_URL is required');
 
-  const databaseUrl = new URL(url);
-  if (!databaseUrl.searchParams.has('acquireTimeout')) {
-    databaseUrl.searchParams.set('acquireTimeout', '5000');
-  }
-  const prisma = new PrismaClient({ adapter: new PrismaMariaDb(databaseUrl.toString()) });
+  const prisma = new PrismaClient({ adapter: createDatabaseAdapter(new URL(url)) });
 
   @Controller('health')
   class HealthController {

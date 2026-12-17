@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { config } from 'dotenv';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import { createDatabaseAdapter } from './db-adapter';
 import { PrismaClient } from './generated/prisma/client';
 
 config();
@@ -51,7 +51,7 @@ async function clearSeededContent() {
     throw new Error('Cleanup requires local velora_demo and ALLOW_DEMO_SEED=true');
   }
 
-  const prisma = new PrismaClient({ adapter: new PrismaMariaDb(url.toString()) });
+  const prisma = new PrismaClient({ adapter: createDatabaseAdapter(url) });
   try {
     const removed = await prisma.$transaction(async tx => {
       const hotel = await tx.hotel.findUnique({ where: { slug: 'velora-demo' }, select: { id: true } });

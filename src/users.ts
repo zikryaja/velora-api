@@ -112,7 +112,7 @@ export function createUsersController(prisma: PrismaClient, access: {
         throw new BadRequestException('Invalid username or email');
       }
       const accountRole = role(input.role);
-      const passwordHash = await access.passwordHash(string(input.password, 12, 128));
+      const passwordHash = await access.passwordHash(string(input.password, 8, 128));
       return mutation(actor, 'CREATE_ACCOUNT', tx => tx.user.create({
         data: { hotelId: actor.hotelId, displayName, username, email, passwordHash, role: accountRole, mustChangePassword: true }, select,
       }));
@@ -132,7 +132,7 @@ export function createUsersController(prisma: PrismaClient, access: {
       const actor = await admin(cookie);
       if (actor.id === id) throw new ConflictException('Use the password change form for your own account');
       const input = fields(body, ['password']);
-      const passwordHash = await access.passwordHash(string(input.password, 12, 128));
+      const passwordHash = await access.passwordHash(string(input.password, 8, 128));
       return mutation(actor, 'RESET_PASSWORD', async tx => {
         const where = { id, hotelId: actor.hotelId, active: true };
         if (!(await tx.user.updateMany({ where, data: {
