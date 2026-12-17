@@ -96,6 +96,49 @@ export async function createAuthControllers(prisma: PrismaClient) {
 
   @Controller('auth')
   class AuthController {
+    @Post('request-support')
+    @HttpCode(200)
+    @Throttle({ default: { limit: 3, ttl: 60_000 } })
+    async requestSupport(@Headers('origin') requestOrigin: string, @Body() body: unknown) {
+      assertOrigin(requestOrigin);
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1) {
+        throw new BadRequestException('Invalid support request');
+      }
+      const identifier = (body as Record<string, unknown>).identifier;
+      if (typeof identifier !== 'string' || !identifier.trim() || identifier.length > 254) {
+        throw new BadRequestException('Invalid support request');
+      }
+      const normalized = identifier.trim().toLowerCase();
+      const account = await prisma.user.findFirst({
+        where: { ...(normalized.includes('@') ? { email: normalized } : { username: normalized }),
+          active: true, hotel: { active: true } },
+        select: { id: true, hotelId: true },
+      });
+      if (account) {
+        try {
+          await prisma.$transaction(async tx => {
+            const recent = await tx.notification.findFirst({ where: {
+              hotelId: account.hotelId, type: 'PASSWORD_RESET_REQUEST', entityRef: account.id,
+              readAt: null,
+            }, select: { id: true } });
+            if (recent) return;
+            const admins = await tx.user.findMany({ where: {
+              hotelId: account.hotelId, role: 'ADMIN', active: true, mustChangePassword: false,
+              id: { not: account.id },
+            }, select: { id: true } });
+            if (admins.length) await tx.notification.createMany({ data: admins.map(admin => ({
+              hotelId: account.hotelId, recipientId: admin.id, type: 'PASSWORD_RESET_REQUEST', entityRef: account.id,
+            })) });
+          }, { isolationLevel: 'Serializable' });
+        } catch (error) {
+          // A concurrent request can already have created the notification.
+          if (!(error && typeof error === 'object' && 'code' in error && error.code === 'P2034')) throw error;
+        }
+      }
+      // Keep the response identical for registered and unregistered identifiers.
+      return { data: { accepted: true } };
+    }
+
     @Post('login')
     @HttpCode(200)
     @Throttle({ default: { limit: 8, ttl: 60_000 } })
@@ -212,6 +255,9 @@ export async function createAuthControllers(prisma: PrismaClient) {
         });
         if (!updated.count) throw new ConflictException('Account changed');
         await tx.session.updateMany({ where: { userId: account.id, revokedAt: null }, data: { revokedAt: new Date() } });
+        await tx.notification.updateMany({ where: {
+          hotelId: account.hotelId, type: 'PASSWORD_RESET_REQUEST', entityRef: account.id, readAt: null,
+        }, data: { readAt: new Date() } });
         await tx.auditLog.create({ data: { hotelId: account.hotelId, actorId: account.id,
           action: 'CHANGE_PASSWORD', entityType: 'USER', entityId: account.id, result: 'SUCCESS', requestId: randomUUID() } });
       });

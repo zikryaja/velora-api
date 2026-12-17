@@ -93,7 +93,7 @@ export function createGuestAndAuditControllers(prisma: PrismaClient, access: Acc
       const { page, limit, skip, take } = paging(rawPage, rawLimit);
       const where = { hotelId, fullName: search === undefined ? undefined : { startsWith: text(search, 120) } };
       const [data, total] = await prisma.$transaction([
-        prisma.guest.findMany({ where, select: { id: true, fullName: true, updatedAt: true },
+        prisma.guest.findMany({ where, select: guestSelect,
           orderBy: [{ fullName: 'asc' }, { id: 'asc' }], skip, take }),
         prisma.guest.count({ where }),
       ]);

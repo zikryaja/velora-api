@@ -78,6 +78,26 @@ export function createUsersController(prisma: PrismaClient, access: {
 
   @Controller('users')
   class UsersController {
+    @Get('password-requests')
+    @Header('Cache-Control', 'no-store')
+    async passwordRequests(@Headers('cookie') cookie: string) {
+      const actor = await admin(cookie);
+      const requests = await prisma.notification.findMany({ where: {
+        hotelId: actor.hotelId, recipientId: actor.id, type: 'PASSWORD_RESET_REQUEST', readAt: null,
+      }, select: { entityRef: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 50 });
+      const accounts = await prisma.user.findMany({ where: {
+        hotelId: actor.hotelId, active: true, id: { in: requests.map(request => request.entityRef), not: actor.id },
+      }, select });
+      const byId = new Map(accounts.map(account => [account.id, account]));
+      const seen = new Set<string>();
+      return { data: requests.flatMap(request => {
+        const account = byId.get(request.entityRef);
+        if (!account || seen.has(account.id)) return [];
+        seen.add(account.id);
+        return [{ account, createdAt: request.createdAt }];
+      }) };
+    }
+
     @Get()
     async list(@Headers('cookie') cookie: string, @Query('page') rawPage?: string, @Query('limit') rawLimit?: string) {
       const { hotelId } = await admin(cookie);
@@ -139,6 +159,9 @@ export function createUsersController(prisma: PrismaClient, access: {
           passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 },
         } })).count) throw new NotFoundException();
         await tx.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+        await tx.notification.updateMany({ where: {
+          hotelId: actor.hotelId, type: 'PASSWORD_RESET_REQUEST', entityRef: id, readAt: null,
+        }, data: { readAt: new Date() } });
         return { id };
       });
     }
