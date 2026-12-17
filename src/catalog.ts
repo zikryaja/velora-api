@@ -14,7 +14,7 @@ const published: Prisma.RoomTypeWhereInput = { published: true, active: true, ho
 function roomDto(room: Prisma.RoomTypeGetPayload<{ select: typeof catalogFields }>) {
   const { roomImageByRoomType, ...fields } = room;
   return { ...fields, baseRate: room.baseRate.toFixed(2), images: roomImageByRoomType.map(image => ({
-    url: `/api/v1/public/media/${image.mediaId}`, altId: image.altId, altEn: image.altEn,
+    url: `/api/v1/public/media/${image.mediaId}?v=railway-media-1`, altId: image.altId, altEn: image.altEn,
   })) };
 }
 

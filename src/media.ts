@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { BadRequestException, ConflictException, Controller, Delete, ForbiddenException, Get, Header, Headers, NotFoundException, Param, Post, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, ConflictException, Controller, Delete, ForbiddenException, Get, Header, Headers, NotFoundException, Param, Post, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import sharp = require('sharp');
 import { Prisma, type PrismaClient } from './generated/prisma/client';
@@ -128,9 +128,8 @@ export function createMediaController(prisma: PrismaClient, access: Access) {
   @Controller('public/media')
   class PublicMediaController {
     @Get(':id')
-    @Header('Content-Type', 'image/webp')
-    @Header('Cache-Control', 'public, max-age=3600, immutable')
-    async read(@Param('id') id: string) {
+    async read(@Param('id') id: string, @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void }) {
+      response.setHeader('Cache-Control', 'no-store');
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) throw new NotFoundException();
       const asset = await prisma.mediaAsset.findFirst({
         where: { id, hotel: { is: { active: true } } }, select: { hotelId: true, storageKey: true, mime: true },
@@ -153,6 +152,7 @@ export function createMediaController(prisma: PrismaClient, access: Access) {
         throw error;
       });
       if (!file?.isFile()) throw new NotFoundException();
+      response.setHeader('Cache-Control', 'public, max-age=3600, immutable');
       return new StreamableFile(createReadStream(path), { type: 'image/webp', length: file.size, disposition: 'inline' });
     }
   }
