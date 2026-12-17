@@ -73,7 +73,12 @@ export function createFrontDeskController(prisma: PrismaClient, access: Access) 
         const checkInTime = policy?.checkInTime ?? '14:00';
         const time = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
         if (arrival && (today.getTime() !== reservation.checkInDate.getTime() || time < checkInTime)) {
-          throw new ConflictException('Outside the check-in window');
+          throw new ConflictException({
+            code: 'OUTSIDE_CHECK_IN_WINDOW',
+            checkInDate: reservation.checkInDate.toISOString().slice(0, 10),
+            checkInTime,
+            message: 'Outside the check-in window',
+          });
         }
 
         const balance = arrival ? null : await postedBalance(tx, hotelId, id, currency, reservation.total);

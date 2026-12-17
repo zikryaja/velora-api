@@ -6,6 +6,8 @@ import { Prisma, type PrismaClient } from './generated/prisma/client';
 import { dateOnly, dayMs, eligibleRooms } from './availability';
 import { positiveInteger } from './catalog';
 import { BookingSource, BookingStatus } from './generated/prisma/enums';
+import { sendBookingEmail } from './booking-email';
+import { findMatchingGuest } from './guest-identity';
 
 function object(value: unknown, keys: string[]) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -43,8 +45,17 @@ function summary(row: Prisma.ReservationGetPayload<{ select: typeof summarySelec
 }
 
 function trackingCriteria(body: unknown): Prisma.PublicAccessTokenWhereInput {
-  const input = object(body, ['bookingCode', 'trackingToken']);
+  const input = object(body, ['bookingCode', 'trackingToken', 'email']);
   const bookingCode = text(input.bookingCode, 32).toUpperCase();
+  if (input.email !== undefined && input.trackingToken === undefined) {
+    const email = text(input.email, 254).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('Invalid email');
+    return {
+      purpose: 'TRACK', revokedAt: null, expiresAt: { gt: new Date() }, hotel: { active: true },
+      reservation: { bookingCode, source: 'PUBLIC', guest: { email } },
+    };
+  }
+  if (input.email !== undefined) throw new BadRequestException('Invalid tracking fields');
   const token = text(input.trackingToken, 128);
   return { tokenHash: hash(token), purpose: 'TRACK', revokedAt: null, expiresAt: { gt: new Date() },
     reservation: { bookingCode }, hotel: { active: true } };
@@ -115,6 +126,33 @@ export function createBookingControllers(prisma: PrismaClient, access: Access) {
       return reserve(rawKey, body);
     }
 
+    @Post('bookings/tracking-link')
+    @HttpCode(202)
+    @Header('Cache-Control', 'no-store')
+    @Throttle({ default: { limit: 5, ttl: 60_000 } })
+    async requestTrackingLink(@Body() body: unknown) {
+      const input = object(body, ['bookingCode']);
+      const bookingCode = text(input.bookingCode, 32).toUpperCase();
+      const hotel = await activeHotel(prisma);
+      const reservation = hotel && await prisma.reservation.findFirst({
+        where: { hotelId: hotel.id, bookingCode, source: 'PUBLIC' },
+        select: { id: true, guest: { select: { email: true } } },
+      });
+      if (hotel && reservation?.guest.email) {
+        const original = await prisma.idempotencyRecord.findFirst({
+          where: { hotelId: hotel.id, scope: 'public-bookings', resultRef: reservation.id, expiresAt: { gt: new Date() } },
+          select: { key: true },
+        });
+        if (original) {
+          const token = trackingToken(hotel.id, original.key);
+          if (await prisma.publicAccessToken.findFirst({ where: trackingCriteria({ bookingCode, trackingToken: token }), select: { id: true } })) {
+            await sendBookingEmail(reservation.guest.email, bookingCode, token, true);
+          }
+        }
+      }
+      return { data: { accepted: true } };
+    }
+
     @Post('bookings/track')
     @HttpCode(200)
     @Header('Cache-Control', 'no-store')
@@ -122,10 +160,23 @@ export function createBookingControllers(prisma: PrismaClient, access: Access) {
     async track(@Body() body: unknown) {
       const record = await prisma.publicAccessToken.findFirst({
         where: trackingCriteria(body),
-        select: { reservation: { select: summarySelect } },
+        select: { reservation: { select: {
+          ...summarySelect,
+          guest: { select: { fullName: true } },
+          reservationRoomByReservation: {
+            select: { roomType: { select: { id: true, nameId: true, nameEn: true } } },
+          },
+        } } },
       });
       if (!record) throw new NotFoundException('Reservation unavailable');
-      return { data: summary(record.reservation) };
+      const { guest, reservationRoomByReservation, ...reservation } = record.reservation;
+      const roomTypes = new Map<string, { nameId: string; nameEn: string; count: number }>();
+      for (const { roomType } of reservationRoomByReservation) {
+        const existing = roomTypes.get(roomType.id);
+        if (existing) existing.count += 1;
+        else roomTypes.set(roomType.id, { nameId: roomType.nameId, nameEn: roomType.nameEn, count: 1 });
+      }
+      return { data: { ...summary(reservation), guestName: guest.fullName, roomTypes: [...roomTypes.values()] } };
     }
 
     @Post('bookings/invoice')
@@ -167,7 +218,7 @@ export function createBookingControllers(prisma: PrismaClient, access: Access) {
         contact.phone.replace(/\D/g, '').length < 7) throw new BadRequestException('Invalid contact');
     const requestHash = hash(JSON.stringify({ quoteId, contact }));
     try {
-      return await prisma.$transaction(async tx => {
+      const result = await prisma.$transaction(async tx => {
         const hotel = actor
           ? await tx.hotel.findFirst({ where: { id: actor.hotelId, active: true }, include: { settings: true } })
           : await activeHotel(tx);
@@ -184,7 +235,7 @@ export function createBookingControllers(prisma: PrismaClient, access: Access) {
             throw new ConflictException('Booking key was already used');
           }
           const row = await tx.reservation.findUniqueOrThrow({ where: { hotelId_id: { hotelId, id: prior.resultRef } }, select: summarySelect });
-          return { data: { ...summary(row), trackingToken: token } };
+          return { data: { ...summary(row), trackingToken: token }, created: false };
         }
 
         let claims;
@@ -200,7 +251,9 @@ export function createBookingControllers(prisma: PrismaClient, access: Access) {
           throw new ConflictException('Price or policy changed. Request a new quote.');
         }
 
-        const customer = await tx.guest.create({ data: { hotelId, ...contact }, select: { id: true } });
+        const guestData = { hotelId, ...contact };
+        const customer = await findMatchingGuest(tx, guestData) ??
+          await tx.guest.create({ data: guestData, select: { id: true } });
         const booking = await tx.reservation.create({ data: {
           hotelId, guestId: customer.id, bookingCode: 'VL-' + randomBytes(8).toString('hex').toUpperCase(),
           source: actor ? 'WALK_IN' : 'PUBLIC', createdById: actor?.id,
@@ -233,8 +286,12 @@ export function createBookingControllers(prisma: PrismaClient, access: Access) {
         const expiresAt = new Date(Math.max(Date.now() + 30 * dayMs, selection.checkOut.getTime() + 7 * dayMs));
         if (token) await tx.publicAccessToken.create({ data: { hotelId, reservationId: booking.id, tokenHash: hash(token), purpose: 'TRACK', expiresAt } });
         await tx.idempotencyRecord.create({ data: { hotelId, scope, key, requestHash, resultRef: booking.id, status: 201, expiresAt } });
-        return { data: { ...summary(booking), trackingToken: token } };
+        return { data: { ...summary(booking), trackingToken: token }, created: true };
       }, { isolationLevel: 'Serializable' });
+      const token = result.data.trackingToken;
+      if (!result.created || !token) return { data: result.data };
+      const emailStatus = await sendBookingEmail(contact.email, result.data.bookingCode, token);
+      return { data: { ...result.data, emailStatus } };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) {
         throw new ConflictException('Concurrent booking. Retry with the same booking key.');

@@ -4,6 +4,7 @@ import { Prisma, type PrismaClient } from './generated/prisma/client';
 import { positiveInteger } from './catalog';
 import { dateOnly, dayMs } from './availability';
 import { midnight } from './dashboard';
+import { findMatchingGuest } from './guest-identity';
 
 type Staff = { id: string; hotelId: string; role: string; mustChangePassword: boolean };
 type Access = { staff(cookie?: string): Promise<Staff>; assertOrigin(origin?: string): void };
@@ -124,7 +125,8 @@ export function createGuestAndAuditControllers(prisma: PrismaClient, access: Acc
       const data = { hotelId: actor.hotelId, fullName: text(fields.fullName, 120),
         email: fields.email === undefined ? undefined : email(fields.email),
         phone: fields.phone === undefined ? undefined : phone(fields.phone) };
-      return mutation(actor, 'CREATE_GUEST', tx => tx.guest.create({ data, select: guestSelect }));
+      return mutation(actor, 'CREATE_GUEST', async tx =>
+        await findMatchingGuest(tx, data) ?? await tx.guest.create({ data, select: guestSelect }));
     }
 
     @Patch(':id')

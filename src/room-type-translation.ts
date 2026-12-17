@@ -62,6 +62,19 @@ async function translate(texts: string[]) {
 export function createRoomTypeTranslationController(access: Access) {
   @Controller('room-types')
   class RoomTypeTranslationController {
+    @Post('translate-texts')
+    @HttpCode(200)
+    @Throttle({ default: { limit: 10, ttl: 60_000 } })
+    async translateTexts(@Headers('cookie') cookie: string, @Headers('origin') origin: string, @Body() body: unknown) {
+      access.assertOrigin(origin);
+      const user = await access.staff(cookie);
+      if (user.role !== 'ADMIN' || user.mustChangePassword) throw new ForbiddenException();
+      if (!Array.isArray(body) || body.length < 1 || body.length > 3) {
+        throw new BadRequestException('Invalid translation fields');
+      }
+      return { data: await translate(body.map(value => text(value, 5000))) };
+    }
+
     @Post('translate')
     @HttpCode(200)
     @Throttle({ default: { limit: 10, ttl: 60_000 } })

@@ -24,9 +24,12 @@ export function createDashboardController(prisma: PrismaClient, staff: (cookie?:
   class DashboardController {
     @Get('summary')
     @Header('Cache-Control', 'no-store')
-    async summary(@Headers('cookie') cookie: string, @Query('date') rawDate?: string) {
+    async summary(@Headers('cookie') cookie: string, @Query('date') rawDate?: string, @Query('month') month?: string) {
       const actor = await staff(cookie);
       if (actor.mustChangePassword) throw new ForbiddenException();
+      if (month !== undefined && (rawDate !== undefined || typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) {
+        throw new BadRequestException('Provide a date or a valid month');
+      }
       const hotelId = actor.hotelId;
       return prisma.$transaction(async tx => {
         const hotel = await tx.hotel.findFirst({
@@ -37,40 +40,42 @@ export function createDashboardController(prisma: PrismaClient, staff: (cookie?:
         const today = new Intl.DateTimeFormat('sv-SE', {
           timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
         }).format(new Date());
-        const date = dateOnly(rawDate ?? today);
-        const utcWindow = { gte: midnight(date, timezone), lt: midnight(new Date(date.getTime() + dayMs), timezone) };
+        const date = dateOnly(month ? month + '-01' : rawDate ?? today);
+        const end = new Date(date);
+        if (month) end.setUTCMonth(end.getUTCMonth() + 1);
+        else end.setUTCDate(end.getUTCDate() + 1);
+        const days = { gte: date, lt: end };
+        const utcWindow = { gte: midnight(date, timezone), lt: midnight(end, timezone) };
 
         const bookings = await tx.reservation.aggregate({
           where: { hotelId, createdAt: utcWindow }, _count: { _all: true }, _sum: { guestCount: true },
         });
-        const activeRooms = await tx.room.count({ where: {
-          hotelId, activeFrom: { lte: date }, OR: [{ retiredAt: null }, { retiredAt: { gt: date } }],
-        } });
+        const rooms = await tx.room.findMany({ where: {
+          hotelId, activeFrom: { lt: end }, OR: [{ retiredAt: null }, { retiredAt: { gt: date } }],
+        }, select: { id: true, activeFrom: true, retiredAt: true } });
         const blocks = await tx.roomBlock.findMany({
           where: {
-            hotelId, startDate: { lte: date }, endDate: { gt: date },
-            OR: [{ cancelledAt: null }, { cancelledAt: { gte: utcWindow.lt } }],
-            room: { activeFrom: { lte: date }, OR: [{ retiredAt: null }, { retiredAt: { gt: date } }] },
+            hotelId, startDate: { lt: end }, endDate: { gt: date },
           },
-          distinct: ['roomId'], select: { roomId: true },
+          select: { roomId: true, startDate: true, endDate: true, cancelledAt: true },
         });
-        const soldRoomNights = await tx.reservationRoomNight.count({ where: { hotelId, stayDate: date, actualSold: true } });
+        const soldRoomNights = await tx.reservationRoomNight.count({ where: { hotelId, stayDate: days, actualSold: true } });
         const scheduledArrivalsCount = await tx.reservation.count({
-          where: { hotelId, checkInDate: date, status: { in: ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'] } },
+          where: { hotelId, checkInDate: days, status: { in: ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'] } },
         });
         const scheduledDeparturesCount = await tx.reservation.count({
-          where: { hotelId, checkOutDate: date, status: { in: ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'] } },
+          where: { hotelId, checkOutDate: days, status: { in: ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'] } },
         });
         const stayEvents = await tx.reservationEvent.groupBy({
           by: ['type'], where: { hotelId, occurredAt: utcWindow, type: { in: ['CHECKED_IN', 'CHECKED_OUT'] } }, _count: { _all: true },
         });
         const [arrivalBookings, departureBookings, recentActivity] = await Promise.all([
           tx.reservation.findMany({ where: {
-            hotelId, checkInDate: date, status: { in: ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'] },
+            hotelId, checkInDate: days, status: { in: ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'] },
           }, select: { bookingCode: true, status: true, checkInDate: true, checkOutDate: true, guestCount: true },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 8 }),
+          orderBy: [{ checkInDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], take: 8 }),
           tx.reservation.findMany({ where: {
-            hotelId, checkOutDate: date, status: { in: ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'] },
+            hotelId, checkOutDate: days, status: { in: ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'] },
           }, select: { bookingCode: true, status: true, checkInDate: true, checkOutDate: true, guestCount: true },
           orderBy: [{ checkOutDate: 'asc' }, { id: 'asc' }], take: 8 }),
           tx.reservationEvent.findMany({ where: { hotelId, occurredAt: utcWindow },
@@ -85,9 +90,19 @@ export function createDashboardController(prisma: PrismaClient, staff: (cookie?:
           return row.kind === 'PAYMENT' ? sum.add(amount) : sum.sub(amount);
         }, new Prisma.Decimal(0));
 
-        const sellableRoomNights = Math.max(0, activeRooms - blocks.length);
+        let activeRooms = 0;
+        let sellableRoomNights = 0;
+        for (let day = date; day < end; day = new Date(day.getTime() + dayMs)) {
+          const dayEnd = midnight(new Date(day.getTime() + dayMs), timezone);
+          const active = rooms.filter(room => room.activeFrom <= day && (!room.retiredAt || room.retiredAt > day));
+          activeRooms = active.length;
+          const blocked = new Set(blocks.filter(block => block.startDate <= day && block.endDate > day &&
+            (!block.cancelledAt || block.cancelledAt >= dayEnd)).map(block => block.roomId));
+          sellableRoomNights += active.filter(room => !blocked.has(room.id)).length;
+        }
         return { data: {
-          date: date.toISOString().slice(0, 10), timezone, currency,
+          date: date.toISOString().slice(0, 10), endDate: new Date(end.getTime() - dayMs).toISOString().slice(0, 10),
+          timezone, currency,
           bookingsCreated: bookings._count._all, guestsOnNewBookings: bookings._sum.guestCount ?? 0,
           activeRooms, soldRoomNights, sellableRoomNights,
           occupancyPercent: sellableRoomNights ? Math.round(10000 * soldRoomNights / sellableRoomNights) / 100 : null,

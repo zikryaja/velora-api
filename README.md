@@ -1,5 +1,14 @@
 # Velora API
 
+### Email konfirmasi booking publik
+
+Setelah reservasi publik baru tersimpan, API dapat mengirim tautan pribadi otomatis lewat Resend.
+Isi `RESEND_API_KEY`, `BOOKING_EMAIL_FROM` (alamat dari domain pengirim yang sudah diverifikasi), dan
+`BOOKING_PUBLIC_ORIGIN` (origin HTTPS landing page yang bisa dibuka tamu) di `.env`, lalu restart API.
+Matikan click tracking pada domain pengirim karena tautan mengandung akses pribadi.
+Jika pengiriman tidak tersedia atau belum terkonfirmasi, booking tetap sah dan tamu dapat menyalin tautan dari layar konfirmasi.
+Pengiriman dicoba sekali untuk reservasi baru, setelah transaksi database berhasil. Pengulangan request booking dengan idempotency key yang sama tidak mengirim ulang.
+
 REST API NestJS dan Prisma/MySQL untuk Velora Dashboard dan Velora Landing Page. Gunakan Node.js 24 LTS dan MySQL 8 di Laragon.
 
 Jalankan dari folder repo ini. Siapkan database demo `velora_demo` dengan charset `utf8mb4`, lalu gunakan dua akun lokal yang dibatasi ke schema tersebut: `velora_app` untuk akses runtime (SELECT/INSERT/UPDATE/DELETE) dan `velora_migrator` untuk migrasi (hak DDL dan DML pada `velora_demo` saja). Jangan memakai root sebagai akun aplikasi. Salin `.env.example` menjadi `.env`, isi kedua URL dengan password acak yang berbeda, dan isi `JWT_SECRET` dengan nilai acak minimal 32 byte. Untuk membuat secret lokal, jalankan `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. Simpan hasilnya di `.env`.
